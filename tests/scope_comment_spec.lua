@@ -1,0 +1,145 @@
+local MiniTest = require('mini.test')
+local T = MiniTest.new_set()
+
+local scope_comment = require('scope-comment')
+
+-- Helpers
+
+local function make_buf(lines, ft)
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.api.nvim_set_current_buf(buf)
+  vim.bo[buf].filetype = ft
+  vim.bo[buf].commentstring = '-- %s'
+  -- Explicitly parse so vim.treesitter.get_node() works in headless mode
+  vim.treesitter.get_parser(buf, ft):parse()
+  return buf
+end
+
+local function get_lines(buf)
+  return vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+end
+
+local function set_cursor(line)
+  vim.api.nvim_win_set_cursor(0, { line, 0 })
+end
+
+-- Tests
+
+T['comment_inner_block'] = MiniTest.new_set()
+
+T['comment_inner_block']['comments inner lines of a lua function'] = function()
+  local buf = make_buf({
+    'local function foo()',
+    '  local x = 1',
+    '  return x',
+    'end',
+  }, 'lua')
+
+  set_cursor(2)
+  scope_comment.comment_inner_block()
+
+  local lines = get_lines(buf)
+  MiniTest.expect.equality(lines[1], 'local function foo()')
+  MiniTest.expect.equality(lines[4], 'end')
+  assert(lines[2]:match('^%s*%-%-'), 'line 2 should be commented, got: ' .. lines[2])
+  assert(lines[3]:match('^%s*%-%-'), 'line 3 should be commented, got: ' .. lines[3])
+end
+
+T['comment_inner_block']['comments inner lines of a lua if statement'] = function()
+  local buf = make_buf({
+    'if x > 0 then',
+    '  do_something()',
+    '  do_other()',
+    'end',
+  }, 'lua')
+
+  set_cursor(2)
+  scope_comment.comment_inner_block()
+
+  local lines = get_lines(buf)
+  MiniTest.expect.equality(lines[1], 'if x > 0 then')
+  MiniTest.expect.equality(lines[4], 'end')
+  assert(lines[2]:match('^%s*%-%-'), 'line 2 should be commented, got: ' .. lines[2])
+  assert(lines[3]:match('^%s*%-%-'), 'line 3 should be commented, got: ' .. lines[3])
+end
+
+T['comment_inner_block']['does not comment opening or closing lines'] = function()
+  local buf = make_buf({
+    'local function foo()',
+    '  local x = 1',
+    'end',
+  }, 'lua')
+
+  set_cursor(2)
+  scope_comment.comment_inner_block()
+
+  local lines = get_lines(buf)
+  MiniTest.expect.equality(lines[1], 'local function foo()')
+  MiniTest.expect.equality(lines[3], 'end')
+end
+
+T['comment_inner_block']['notifies when block body is empty'] = function()
+  local buf = make_buf({
+    'local function foo()',
+    'end',
+  }, 'lua')
+
+  local notified = false
+  local orig = vim.notify
+  vim.notify = function(msg, level)
+    if msg:match('empty') then notified = true end
+    orig(msg, level)
+  end
+
+  set_cursor(1)
+  scope_comment.comment_inner_block()
+  vim.notify = orig
+
+  MiniTest.expect.equality(notified, true)
+  local lines = get_lines(buf)
+  MiniTest.expect.equality(lines[1], 'local function foo()')
+  MiniTest.expect.equality(lines[2], 'end')
+end
+
+T['comment_inner_block']['restores cursor position after commenting'] = function()
+  local buf = make_buf({
+    'local function foo()',
+    '  local x = 1',
+    '  return x',
+    'end',
+  }, 'lua')
+
+  set_cursor(2)
+  scope_comment.comment_inner_block()
+
+  local cursor = vim.api.nvim_win_get_cursor(0)
+  MiniTest.expect.equality(cursor[1], 2)
+end
+
+T['setup'] = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      -- Clean up any mappings set by previous cases
+      pcall(vim.keymap.del, 'n', '<Leader>ci')
+      pcall(vim.keymap.del, 'n', '<F12>')
+    end,
+  },
+})
+
+T['setup']['sets default keymap'] = function()
+  scope_comment.setup({})
+  MiniTest.expect.equality(vim.fn.mapcheck('<Leader>ci', 'n') ~= '', true)
+end
+
+T['setup']['accepts custom keymap'] = function()
+  scope_comment.setup({ keymap = '<F12>' })
+  MiniTest.expect.equality(vim.fn.mapcheck('<F12>', 'n') ~= '', true)
+end
+
+T['setup']['skips keymap when keymap = false'] = function()
+  scope_comment.setup({ keymap = false })
+  MiniTest.expect.equality(vim.fn.mapcheck('<Leader>ci', 'n'), '')
+end
+
+return T
