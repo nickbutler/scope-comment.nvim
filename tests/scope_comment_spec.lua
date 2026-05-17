@@ -117,6 +117,44 @@ T['comment_inner_block']['restores cursor position after commenting'] = function
   MiniTest.expect.equality(cursor[1], 2)
 end
 
+T['comment_inner_block']['falls back to indent when no treesitter block matches'] = function()
+  local buf = make_buf({
+    'vim.pack.add({',
+    '  gh("nvim-lua/plenary.nvim"),',
+    '  gh("nvim-tree/nvim-web-devicons"),',
+    '})',
+  }, 'lua')
+
+  set_cursor(2)
+  scope_comment.comment_inner_block()
+
+  local lines = get_lines(buf)
+  MiniTest.expect.equality(lines[1], 'vim.pack.add({')
+  MiniTest.expect.equality(lines[4], '})')
+  assert(lines[2]:match('^%s*%-%-'), 'line 2 should be commented, got: ' .. lines[2])
+  assert(lines[3]:match('^%s*%-%-'), 'line 3 should be commented, got: ' .. lines[3])
+end
+
+T['comment_inner_block']['indent fallback notifies when at zero indent'] = function()
+  local buf = make_buf({
+    'top_level_call()',
+    'another_call()',
+  }, 'lua')
+
+  local notified = false
+  local orig = vim.notify
+  vim.notify = function(msg, level)
+    if msg:match('no surrounding block') then notified = true end
+    orig(msg, level)
+  end
+
+  set_cursor(1)
+  scope_comment.comment_inner_block()
+  vim.notify = orig
+
+  MiniTest.expect.equality(notified, true)
+end
+
 T['select_inner_block'] = MiniTest.new_set({
   hooks = {
     pre_case = function()

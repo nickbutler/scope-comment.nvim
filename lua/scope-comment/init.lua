@@ -36,17 +36,61 @@ local function find_block_node()
   return node
 end
 
+-- Fallback: find the inner range by walking up/down from the cursor to find
+-- the nearest lines with less indentation.
+local function find_indent_range()
+  local cursor_line = vim.api.nvim_win_get_cursor(0)[1]
+  local buf_line_count = vim.api.nvim_buf_line_count(0)
+
+  local function line_indent(lnum)
+    local text = vim.api.nvim_buf_get_lines(0, lnum - 1, lnum, false)[1] or ''
+    return #(text:match('^%s*') or '')
+  end
+
+  local cursor_indent = line_indent(cursor_line)
+  if cursor_indent == 0 then return nil end
+
+  local open_line
+  for i = cursor_line - 1, 1, -1 do
+    local text = vim.api.nvim_buf_get_lines(0, i - 1, i, false)[1] or ''
+    if text:match('%S') and line_indent(i) < cursor_indent then
+      open_line = i
+      break
+    end
+  end
+
+  local close_line
+  for i = cursor_line + 1, buf_line_count do
+    local text = vim.api.nvim_buf_get_lines(0, i - 1, i, false)[1] or ''
+    if text:match('%S') and line_indent(i) < cursor_indent then
+      close_line = i
+      break
+    end
+  end
+
+  if not open_line or not close_line then return nil end
+
+  return open_line + 1, close_line - 1
+end
+
+-- Returns inner_start, inner_end (both 1-indexed) for the surrounding block,
+-- using treesitter first and falling back to indentation.
+local function find_inner_range()
+  local ok, node = pcall(find_block_node)
+  if ok and node then
+    local start_row, _, end_row, _ = node:range()
+    return start_row + 2, end_row
+  end
+  return find_indent_range()
+end
+
 -- Selects the inner lines of the surrounding block (x and o mode text object).
 function M.select_inner_block()
-  local ok, node = pcall(find_block_node)
-  if not ok or not node then
+  local inner_start, inner_end = find_inner_range()
+  if not inner_start then
     vim.notify('scope-comment: no surrounding block found', vim.log.levels.WARN)
     return
   end
-
-  local start_row, _, end_row, _ = node:range()
-  local inner_start = start_row + 2
-  local inner_end = end_row
 
   if inner_start > inner_end then
     vim.notify('scope-comment: block body is empty', vim.log.levels.INFO)
@@ -59,17 +103,11 @@ function M.select_inner_block()
 end
 
 function M.comment_inner_block()
-  local ok, node = pcall(find_block_node)
-  if not ok or not node then
+  local inner_start, inner_end = find_inner_range()
+  if not inner_start then
     vim.notify('scope-comment: no surrounding block found', vim.log.levels.WARN)
     return
   end
-
-  local start_row, _, end_row, _ = node:range()
-
-  -- Convert to 1-indexed vim lines, skipping the opening and closing lines
-  local inner_start = start_row + 2
-  local inner_end = end_row
 
   if inner_start > inner_end then
     vim.notify('scope-comment: block body is empty', vim.log.levels.INFO)

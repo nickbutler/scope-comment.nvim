@@ -171,8 +171,11 @@ require('scope-comment').setup({
 When triggered, the plugin:
 
 1. Walks up the treesitter node tree from the cursor position until it finds a node whose type matches the block list.
-2. Selects the lines between the first and last line of that node (exclusive — skipping the opening and closing lines).
-3. Applies `gc` (Neovim's built-in comment operator) to the selection.
+2. If no matching node is found, falls back to indentation: walks up and down from the cursor to find the nearest lines with less indentation.
+3. Selects the lines between the opening and closing lines (exclusive).
+4. Applies `gc` (Neovim's built-in comment operator) to the selection.
+
+The indent fallback makes it work anywhere indentation implies structure — table constructors, YAML, TOML, and so on.
 
 Comment style is controlled by your `commentstring` setting, so it respects language-specific comment syntax automatically.
 
