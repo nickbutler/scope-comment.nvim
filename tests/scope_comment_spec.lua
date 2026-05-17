@@ -117,12 +117,47 @@ T['comment_inner_block']['restores cursor position after commenting'] = function
   MiniTest.expect.equality(cursor[1], 2)
 end
 
+T['select_inner_block'] = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      pcall(vim.keymap.del, 'x', 'if')
+      pcall(vim.keymap.del, 'o', 'if')
+    end,
+  },
+})
+
+T['select_inner_block']['gcif comments inner lines of a function'] = function()
+  scope_comment.setup({ keymap = false })
+
+  local buf = make_buf({
+    'local function foo()',
+    '  local x = 1',
+    '  return x',
+    'end',
+  }, 'lua')
+
+  set_cursor(2)
+  vim.api.nvim_feedkeys(
+    vim.api.nvim_replace_termcodes('gcif', true, false, true), 'x', false
+  )
+
+  local lines = get_lines(buf)
+  MiniTest.expect.equality(lines[1], 'local function foo()')
+  MiniTest.expect.equality(lines[4], 'end')
+  assert(lines[2]:match('^%s*%-%-'), 'line 2 should be commented, got: ' .. lines[2])
+  assert(lines[3]:match('^%s*%-%-'), 'line 3 should be commented, got: ' .. lines[3])
+end
+
 T['setup'] = MiniTest.new_set({
   hooks = {
     pre_case = function()
       -- Clean up any mappings set by previous cases
       pcall(vim.keymap.del, 'n', '<Leader>ci')
       pcall(vim.keymap.del, 'n', '<F12>')
+      pcall(vim.keymap.del, 'x', 'if')
+      pcall(vim.keymap.del, 'o', 'if')
+      pcall(vim.keymap.del, 'x', 'is')
+      pcall(vim.keymap.del, 'o', 'is')
     end,
   },
 })
@@ -140,6 +175,24 @@ end
 T['setup']['skips keymap when keymap = false'] = function()
   scope_comment.setup({ keymap = false })
   MiniTest.expect.equality(vim.fn.mapcheck('<Leader>ci', 'n'), '')
+end
+
+T['setup']['sets default textobject'] = function()
+  scope_comment.setup({ keymap = false })
+  MiniTest.expect.equality(vim.fn.mapcheck('if', 'x') ~= '', true)
+  MiniTest.expect.equality(vim.fn.mapcheck('if', 'o') ~= '', true)
+end
+
+T['setup']['accepts custom textobject'] = function()
+  scope_comment.setup({ keymap = false, textobject = 'is' })
+  MiniTest.expect.equality(vim.fn.mapcheck('is', 'x') ~= '', true)
+  MiniTest.expect.equality(vim.fn.mapcheck('is', 'o') ~= '', true)
+end
+
+T['setup']['skips textobject when textobject = false'] = function()
+  scope_comment.setup({ keymap = false, textobject = false })
+  MiniTest.expect.equality(vim.fn.mapcheck('if', 'x'), '')
+  MiniTest.expect.equality(vim.fn.mapcheck('if', 'o'), '')
 end
 
 return T

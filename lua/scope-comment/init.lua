@@ -36,6 +36,28 @@ local function find_block_node()
   return node
 end
 
+-- Selects the inner lines of the surrounding block (x and o mode text object).
+function M.select_inner_block()
+  local ok, node = pcall(find_block_node)
+  if not ok or not node then
+    vim.notify('scope-comment: no surrounding block found', vim.log.levels.WARN)
+    return
+  end
+
+  local start_row, _, end_row, _ = node:range()
+  local inner_start = start_row + 2
+  local inner_end = end_row
+
+  if inner_start > inner_end then
+    vim.notify('scope-comment: block body is empty', vim.log.levels.INFO)
+    return
+  end
+
+  vim.api.nvim_win_set_cursor(0, { inner_start, 0 })
+  vim.cmd('normal! V')
+  vim.api.nvim_win_set_cursor(0, { inner_end, 0 })
+end
+
 function M.comment_inner_block()
   local ok, node = pcall(find_block_node)
   if not ok or not node then
@@ -79,6 +101,13 @@ function M.setup(opts)
     local key = type(opts.keymap) == 'string' and opts.keymap or '<Leader>ci'
     vim.keymap.set('n', key, M.comment_inner_block, {
       desc = 'Comment inner block (scope-comment)',
+    })
+  end
+
+  if opts.textobject ~= false then
+    local key = type(opts.textobject) == 'string' and opts.textobject or 'if'
+    vim.keymap.set({ 'x', 'o' }, key, M.select_inner_block, {
+      desc = 'Inner block (scope-comment)',
     })
   end
 end

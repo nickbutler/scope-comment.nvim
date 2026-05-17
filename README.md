@@ -2,14 +2,69 @@
 
 Comment the inner lines of the current code block, leaving the opening and closing lines untouched.
 
+Uses Neovim's built-in treesitter — no external dependencies.
+
+## Examples
+
+**Lua function** — press `gcif` anywhere inside:
+
 ```lua
-local function greet(name)   -- unchanged
-  print("Hello, " .. name)   -- commented
-  print("How are you?")      -- commented
-end                           -- unchanged
+-- before
+local function process(items)
+  local result = {}
+  for _, item in ipairs(items) do
+    table.insert(result, item)
+  end
+  return result
+end
+
+-- after
+local function process(items)
+  -- local result = {}
+  -- for _, item in ipairs(items) do
+  --   table.insert(result, item)
+  -- end
+  -- return result
+end
 ```
 
-Uses Neovim's built-in treesitter — no external dependencies.
+**JavaScript if block:**
+
+```js
+// before
+if (isReady) {
+  startJob()
+  notifyUser()
+}
+
+// after
+if (isReady) {
+  // startJob()
+  // notifyUser()
+}
+```
+
+**Python class:**
+
+```python
+# before
+class Greeter:
+    def __init__(self, name):
+        self.name = name
+
+    def greet(self):
+        print(f"Hello, {self.name}")
+
+# after
+class Greeter:
+    # def __init__(self, name):
+    #     self.name = name
+
+    # def greet(self):
+    #     print(f"Hello, {self.name}")
+```
+
+Press `gcif` again to uncomment.
 
 ## Requirements
 
@@ -45,16 +100,30 @@ Then call `require('scope-comment').setup()` in your config.
 
 ## Usage
 
-With the default setup, press `<Leader>ci` from anywhere inside a block to comment its inner lines.
+The plugin provides two ways to interact with blocks:
 
-Calling it again on an already-commented block toggles the comments off.
+**Text object (`if` by default)** — compose with any operator:
+
+| Keys   | Effect                          |
+|--------|---------------------------------|
+| `gcif` | Comment inner block             |
+| `vif`  | Visually select inner block     |
+| `dif`  | Delete inner block              |
+| `yif`  | Yank inner block                |
+
+**Command keymap (`<Leader>ci` by default)** — comment inner block and restore cursor.
+
+Calling either on an already-commented block toggles the comments off.
 
 ## Configuration
 
 ```lua
 require('scope-comment').setup({
-  -- Keymap to trigger the command. Set to false to disable.
+  -- Normal-mode keymap for the comment command. Set to false to disable.
   keymap = '<Leader>ci',   -- default
+
+  -- Text object key (x and o modes). Set to false to disable.
+  textobject = 'if',       -- default  →  gcif, vif, dif, yif, …
 
   -- Additional treesitter node types to treat as commentable blocks.
   -- These are merged with the built-in list.
@@ -79,14 +148,14 @@ require('scope-comment').setup({
 require('scope-comment').setup({ keymap = '<Leader>/' })
 ```
 
-### No keymap (bind manually)
+### No default keymaps (bind manually)
 
 ```lua
-require('scope-comment').setup({ keymap = false })
+require('scope-comment').setup({ keymap = false, textobject = false })
 
-vim.keymap.set('n', '<Leader>ci', require('scope-comment').comment_inner_block, {
-  desc = 'Comment inner block',
-})
+local sc = require('scope-comment')
+vim.keymap.set('n', '<Leader>ci', sc.comment_inner_block, { desc = 'Comment inner block' })
+vim.keymap.set({ 'x', 'o' }, 'if', sc.select_inner_block, { desc = 'Inner block' })
 ```
 
 ### Extra block types
