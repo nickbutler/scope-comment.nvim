@@ -36,24 +36,27 @@ local function find_block_node()
   return node
 end
 
+local function get_line(lnum)
+  return vim.api.nvim_buf_get_lines(0, lnum - 1, lnum, false)[1] or ''
+end
+
+local function indent_of(line)
+  return #(line:match('^%s*') or '')
+end
+
 -- Fallback: find the inner range by walking up/down from the cursor to find
--- the nearest lines with less indentation.
+-- the nearest lines with less indentation. Trims empty lines from the boundaries.
 local function find_indent_range()
   local cursor_line = vim.api.nvim_win_get_cursor(0)[1]
   local buf_line_count = vim.api.nvim_buf_line_count(0)
 
-  local function line_indent(lnum)
-    local text = vim.api.nvim_buf_get_lines(0, lnum - 1, lnum, false)[1] or ''
-    return #(text:match('^%s*') or '')
-  end
-
-  local cursor_indent = line_indent(cursor_line)
+  local cursor_indent = indent_of(get_line(cursor_line))
   if cursor_indent == 0 then return nil end
 
   local open_line
   for i = cursor_line - 1, 1, -1 do
-    local text = vim.api.nvim_buf_get_lines(0, i - 1, i, false)[1] or ''
-    if text:match('%S') and line_indent(i) < cursor_indent then
+    local text = get_line(i)
+    if text:match('%S') and indent_of(text) < cursor_indent then
       open_line = i
       break
     end
@@ -61,8 +64,8 @@ local function find_indent_range()
 
   local close_line
   for i = cursor_line + 1, buf_line_count do
-    local text = vim.api.nvim_buf_get_lines(0, i - 1, i, false)[1] or ''
-    if text:match('%S') and line_indent(i) < cursor_indent then
+    local text = get_line(i)
+    if text:match('%S') and indent_of(text) < cursor_indent then
       close_line = i
       break
     end
@@ -70,7 +73,20 @@ local function find_indent_range()
 
   if not open_line or not close_line then return nil end
 
-  return open_line + 1, close_line - 1
+  local inner_start = open_line + 1
+  local inner_end = close_line - 1
+
+  -- Trim empty lines from the boundaries of the selected range
+  while inner_start <= inner_end and not get_line(inner_start):match('%S') do
+    inner_start = inner_start + 1
+  end
+  while inner_end >= inner_start and not get_line(inner_end):match('%S') do
+    inner_end = inner_end - 1
+  end
+
+  if inner_start > inner_end then return nil end
+
+  return inner_start, inner_end
 end
 
 -- Returns inner_start, inner_end (both 1-indexed) for the surrounding block,
@@ -79,7 +95,17 @@ local function find_inner_range()
   local ok, node = pcall(find_block_node)
   if ok and node then
     local start_row, _, end_row, _ = node:range()
-    return start_row + 2, end_row
+    local inner_start = start_row + 2
+
+    -- Languages like Lua/JS end their block with a closing token (`end`, `}`)
+    -- that sits at the same indent as the opening line. Python-style languages
+    -- have no closing token — the last node line is body content, more indented
+    -- than the opening. Use indentation to tell them apart.
+    local opening_indent = indent_of(vim.api.nvim_buf_get_lines(0, start_row, start_row + 1, false)[1] or '')
+    local last_indent    = indent_of(vim.api.nvim_buf_get_lines(0, end_row,   end_row   + 1, false)[1] or '')
+    local inner_end = (last_indent <= opening_indent) and end_row or (end_row + 1)
+
+    return inner_start, inner_end
   end
   return find_indent_range()
 end

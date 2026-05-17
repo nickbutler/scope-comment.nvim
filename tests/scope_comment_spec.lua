@@ -2,17 +2,19 @@ local MiniTest = require('mini.test')
 local T = MiniTest.new_set()
 
 local scope_comment = require('scope-comment')
+local helpers = require('helpers')
 
 -- Helpers
 
-local function make_buf(lines, ft)
+local function make_buf(lines, ft, commentstring)
   local buf = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
   vim.api.nvim_set_current_buf(buf)
   vim.bo[buf].filetype = ft
-  vim.bo[buf].commentstring = '-- %s'
-  -- Explicitly parse so vim.treesitter.get_node() works in headless mode
-  vim.treesitter.get_parser(buf, ft):parse()
+  vim.bo[buf].commentstring = commentstring or '-- %s'
+  -- Explicitly parse so vim.treesitter.get_node() works in headless mode.
+  -- pcall: parser may not be installed for all filetypes; indent fallback handles those.
+  pcall(function() vim.treesitter.get_parser(buf, ft):parse() end)
   return buf
 end
 
@@ -231,6 +233,35 @@ T['setup']['skips textobject when textobject = false'] = function()
   scope_comment.setup({ keymap = false, textobject = false })
   MiniTest.expect.equality(vim.fn.mapcheck('if', 'x'), '')
   MiniTest.expect.equality(vim.fn.mapcheck('if', 'o'), '')
+end
+
+-- Fixture-driven tests: each file in tests/fixtures/ is parsed and run automatically.
+T['fixtures'] = MiniTest.new_set()
+
+local fixture_dir = vim.fn.fnamemodify('tests/fixtures', ':p')
+local fixture_files = vim.fn.glob(fixture_dir .. '/*', false, true)
+
+for _, path in ipairs(fixture_files) do
+  local name = vim.fn.fnamemodify(path, ':t:r')
+  local ft = helpers.ft_from_path(path)
+  local cs = helpers.commentstring_from_ft(ft)
+  local initial, cases = helpers.parse_fixture(path)
+
+  T['fixtures'][name] = MiniTest.new_set()
+
+  for _, case in ipairs(cases) do
+    local label = 'line=' .. case.line
+    T['fixtures'][name][label] = function()
+      local buf = make_buf(initial, ft, cs)
+      set_cursor(case.line)
+      scope_comment.comment_inner_block()
+
+      local lines = get_lines(buf)
+      while #lines > 0 and lines[#lines] == '' do table.remove(lines) end
+
+      MiniTest.expect.equality(lines, case.expected)
+    end
+  end
 end
 
 return T

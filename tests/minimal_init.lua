@@ -10,3 +10,9 @@ vim.opt.rtp:prepend(mini_path)
 
 -- Add the plugin itself
 vim.opt.rtp:prepend(vim.fn.fnamemodify('.', ':p'))
+
+-- Add tests/ so helpers can be required
+vim.opt.rtp:prepend(vim.fn.fnamemodify('tests', ':p'))
+
+-- Suppress plugin notifications so they don't pollute test output
+vim.notify = function() end
